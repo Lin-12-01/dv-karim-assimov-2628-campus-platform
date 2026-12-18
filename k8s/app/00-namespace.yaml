@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: helpdesk
+  labels:
+    # Pod Security Admission: every pod must be non-root, no privilege escalation, seccomp, drop ALL.
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted

@@ -17,3 +17,12 @@ AVD-GCP-0027
 # The agent (MySQL) has no external IP and lives in the private subnet behind Cloud NAT.
 GCP-0031
 AVD-GCP-0031
+
+# KSV-0109 / KSV-01010 "ConfigMap stores secrets": false positives. helpdesk-config holds the
+# password POLICY (PASSWORD_MIN_LENGTH=14), mysql-init holds SQL that reads passwords from mounted
+# Secret files at runtime ($RW_PW etc. are shell variables, not values). Real secrets live only
+# in GCP Secret Manager -> ExternalSecret -> Kubernetes Secret.
+KSV-0109
+AVD-KSV-0109
+KSV-01010
+AVD-KSV-01010

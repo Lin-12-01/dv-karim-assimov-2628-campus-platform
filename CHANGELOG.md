@@ -6,6 +6,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 ## [Unreleased]
 
 ### Added
+- Kubernetes manifests (`k8s/`): External Secrets Operator (k3s HelmChart) + ClusterSecretStore
+  for GCP Secret Manager; MySQL 8.4 StatefulSet with PVC on the private agent node, roles
+  admin/app_rw/app_ro/backup and validate_password (14, no symbol); app Deployment (2 replicas,
+  probes, limits, non-root, read-only FS), Service, Traefik Ingress, HPA at 70 % CPU, PDB,
+  NetworkPolicy for MySQL. `ops/deploy.sh` (auto rollback), `ops/build-push.sh`.
 - Terraform (remote state in GCS): `infra/foundation` (Artifact Registry with immutable tags,
   backups bucket with 7-day lifecycle, files bucket, Secret Manager placeholders, node and CI
   service accounts, Workload Identity Federation for GitHub) and `infra/platform` (VPC

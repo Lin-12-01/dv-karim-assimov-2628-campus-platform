@@ -1,0 +1,208 @@
+# Self-hosted MySQL 8.4 (variant db_engine=mysql) as a StatefulSet with a PersistentVolumeClaim,
+# pinned to the k3s AGENT, which sits in the PRIVATE subnet with no external IP.
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: mysql-auth
+  namespace: helpdesk
+spec:
+  refreshInterval: 1m
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: gcp-secret-manager
+  target:
+    name: mysql-auth
+    creationPolicy: Owner
+  data:
+    - secretKey: root
+      remoteRef: {key: dv-karim-assimov-2628-mysql-root}
+    - secretKey: admin
+      remoteRef: {key: dv-karim-assimov-2628-mysql-admin}
+    - secretKey: app-rw
+      remoteRef: {key: dv-karim-assimov-2628-mysql-app-rw}
+    - secretKey: app-ro
+      remoteRef: {key: dv-karim-assimov-2628-mysql-app-ro}
+    - secretKey: backup
+      remoteRef: {key: dv-karim-assimov-2628-mysql-backup}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mysql-config
+  namespace: helpdesk
+data:
+  helpdesk.cnf: |
+    [mysqld]
+    # match users by IP ('app_rw'@'10.42.%'), never by DNS name
+    skip-name-resolve
+    max_connections = 100
+    character-set-server = utf8mb4
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mysql-init
+  namespace: helpdesk
+data:
+  # Runs ONCE, on an empty data directory (official image: /docker-entrypoint-initdb.d).
+  # Passwords are read from the Secret files (ExternalSecret <- GCP Secret Manager).
+  01-roles.sh: |
+    #!/bin/bash
+    ADMIN_PW="$(cat /run/secrets/mysql/admin)"
+    RW_PW="$(cat /run/secrets/mysql/app-rw)"
+    RO_PW="$(cat /run/secrets/mysql/app-ro)"
+    BACKUP_PW="$(cat /run/secrets/mysql/backup)"
+    docker_process_sql --database=mysql <<EOSQL
+    -- Password policy (variant: min length 14, symbol NOT required)
+    INSTALL COMPONENT 'file://component_validate_password';
+    SET PERSIST validate_password.length = 14;
+    SET PERSIST validate_password.policy = 'MEDIUM';
+    SET PERSIST validate_password.mixed_case_count = 1;
+    SET PERSIST validate_password.number_count = 1;
+    SET PERSIST validate_password.special_char_count = 0;
+
+    -- Schema owned by admin-level DDL, so app_rw needs only DML
+    CREATE TABLE IF NOT EXISTS campus.items (
+      id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      title VARCHAR(200) NOT NULL,
+      description TEXT NOT NULL,
+      priority VARCHAR(10) NOT NULL DEFAULT 'medium',
+      status VARCHAR(20) NOT NULL DEFAULT 'open',
+      created_at DATETIME NOT NULL,
+      attachment_key VARCHAR(300) NULL,
+      attachment_name VARCHAR(200) NULL,
+      attachment_type VARCHAR(100) NULL
+    );
+
+    -- admin: DDL, only from inside the MySQL pod (kubectl exec)
+    CREATE USER 'admin'@'localhost' IDENTIFIED BY '$ADMIN_PW';
+    GRANT ALL PRIVILEGES ON campus.* TO 'admin'@'localhost';
+
+    -- app_rw: only DML on the app's tables, only from pod IPs (k3s pod CIDR 10.42.0.0/16)
+    CREATE USER 'app_rw'@'10.42.%' IDENTIFIED BY '$RW_PW' WITH MAX_USER_CONNECTIONS 50;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON campus.* TO 'app_rw'@'10.42.%';
+
+    -- app_ro: only SELECT (reporting / Grafana / mysqld-exporter in the same pod)
+    CREATE USER 'app_ro'@'10.42.%' IDENTIFIED BY '$RO_PW' WITH MAX_USER_CONNECTIONS 10;
+    GRANT SELECT ON campus.* TO 'app_ro'@'10.42.%';
+    CREATE USER 'app_ro'@'127.0.0.1' IDENTIFIED BY '$RO_PW' WITH MAX_USER_CONNECTIONS 5;
+    GRANT SELECT ON campus.* TO 'app_ro'@'127.0.0.1';
+
+    -- backup: read-only for mysqldump (CronJob)
+    CREATE USER 'backup'@'10.42.%' IDENTIFIED BY '$BACKUP_PW' WITH MAX_USER_CONNECTIONS 2;
+    GRANT SELECT, SHOW VIEW, TRIGGER, EVENT, LOCK TABLES ON campus.* TO 'backup'@'10.42.%';
+    EOSQL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql
+  namespace: helpdesk
+  labels: {app: mysql}
+spec:
+  clusterIP: None # headless, for the StatefulSet; ClusterIP-only, never exposed outside the cluster
+  selector: {app: mysql}
+  ports:
+    - name: mysql
+      port: 3306
+      targetPort: mysql
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mysql
+  namespace: helpdesk
+  labels: {app: mysql}
+spec:
+  serviceName: mysql
+  replicas: 1
+  selector:
+    matchLabels: {app: mysql}
+  template:
+    metadata:
+      labels: {app: mysql}
+    spec:
+      nodeSelector:
+        tier: private # the agent VM in 10.181.2.0/24, no external IP
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: mysql
+          image: mysql:8.4.6
+          env:
+            - name: MYSQL_ROOT_PASSWORD_FILE
+              value: /run/secrets/mysql/root
+            - name: MYSQL_DATABASE
+              value: campus
+          ports:
+            - name: mysql
+              containerPort: 3306
+          readinessProbe:
+            exec:
+              command: ["mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: {port: mysql}
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/mysql}
+            - {name: auth, mountPath: /run/secrets/mysql, readOnly: true}
+            - {name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+            - {name: config, mountPath: /etc/mysql/conf.d, readOnly: true}
+            - {name: run, mountPath: /var/run/mysqld}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: auth
+          secret: {secretName: mysql-auth, defaultMode: 0440}
+        - name: init
+          configMap: {name: mysql-init}
+        - name: config
+          configMap: {name: mysql-config}
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: 5Gi
+---
+# Only the app and the backup job may talk to MySQL.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mysql-ingress
+  namespace: helpdesk
+spec:
+  podSelector:
+    matchLabels: {app: mysql}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: ["helpdesk", "mysql-backup"]}
+      ports:
+        - {protocol: TCP, port: 3306}
