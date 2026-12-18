@@ -12,7 +12,12 @@ COMMON_PASSWORDS = {
 # fmt: on
 
 
-def check_password(password: str, min_length: int = 12) -> dict:
+def check_password(password: str, min_length: int = 12, require_symbol: bool = True) -> dict:
+    """Check a password against the policy.
+
+    require_symbol=False drops the symbol rule (variant dv-karim-assimov-2628:
+    password_min_length=14, password_require_symbol=no).
+    """
     rules = {
         "min_length": len(password) >= min_length,
         "has_upper": any(c.isupper() for c in password),
@@ -21,4 +26,6 @@ def check_password(password: str, min_length: int = 12) -> dict:
         "has_symbol": any(c in string.punctuation for c in password),
         "not_common": password.lower() not in COMMON_PASSWORDS,
     }
-    return {"ok": all(rules.values()), "min_length": min_length, "rules": rules}
+    if not require_symbol:
+        del rules["has_symbol"]
+    return {"ok": all(rules.values()), "min_length": min_length, "require_symbol": require_symbol, "rules": rules}
