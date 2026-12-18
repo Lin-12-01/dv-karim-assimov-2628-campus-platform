@@ -1,0 +1,9 @@
+# Accepted Trivy findings — each one with a reason (also listed in the report, section 9).
+#
+# DS017 / DS-0017 "RUN apt-get update alone": the runtime stage runs
+# `apt-get update && apt-get upgrade -y` on purpose to pull Debian security
+# fixes newer than the base image; it installs nothing, so the cache-poisoning
+# concern of this check does not apply.
+DS017
+DS-0017
+AVD-DS-0017
