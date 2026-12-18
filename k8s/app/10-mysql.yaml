@@ -110,6 +110,19 @@ spec:
       port: 3306
       targetPort: mysql
 ---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql-metrics
+  namespace: helpdesk
+  labels: {app: mysql-metrics}
+spec:
+  selector: {app: mysql}
+  ports:
+    - name: metrics
+      port: 9104
+      targetPort: metrics
+---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -170,6 +183,26 @@ spec:
             - {name: config, mountPath: /etc/mysql/conf.d, readOnly: true}
             - {name: run, mountPath: /var/run/mysqld}
             - {name: tmp, mountPath: /tmp}
+        # Prometheus exporter, connects as app_ro (SELECT only) over 127.0.0.1
+        - name: mysqld-exporter
+          image: prom/mysqld-exporter:v0.17.2
+          args:
+            - --mysqld.address=127.0.0.1:3306
+            - --mysqld.username=app_ro
+          env:
+            - name: MYSQLD_EXPORTER_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: mysql-auth, key: app-ro}
+          ports:
+            - name: metrics
+              containerPort: 9104
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
       volumes:
         - name: auth
           secret: {secretName: mysql-auth, defaultMode: 0440}
@@ -191,7 +224,7 @@ spec:
           requests:
             storage: 5Gi
 ---
-# Only the app, the backup job and mysql itself (ops/db-roles-test.sh connects to its own pod IP) may talk to MySQL.
+# Only the app, the backup job, mysql itself (ops/db-roles-test.sh) and monitoring may talk to MySQL.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -208,3 +241,10 @@ spec:
               - {key: app, operator: In, values: ["helpdesk", "mysql-backup", "mysql"]}
       ports:
         - {protocol: TCP, port: 3306}
+    # Grafana (MySQL datasource as app_ro) and Prometheus (mysqld-exporter) from the monitoring namespace
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: monitoring}
+      ports:
+        - {protocol: TCP, port: 3306}
+        - {protocol: TCP, port: 9104}

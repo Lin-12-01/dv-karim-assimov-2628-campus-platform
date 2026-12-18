@@ -1,0 +1,28 @@
+# What Prometheus scrapes besides the cluster defaults (nodes via node-exporter, kubelet, kube-state-metrics):
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: helpdesk-app
+  namespace: monitoring
+spec:
+  namespaceSelector: {matchNames: ["helpdesk"]}
+  selector:
+    matchLabels: {app: helpdesk}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: mysql
+  namespace: monitoring
+spec:
+  namespaceSelector: {matchNames: ["helpdesk"]}
+  selector:
+    matchLabels: {app: mysql-metrics}
+  endpoints:
+    - port: metrics
+      interval: 15s

@@ -1,0 +1,45 @@
+# Alert rules. Variant: alert_error_rate_pct = 4, alert_p95_ms = 300.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: helpdesk-alerts
+  namespace: monitoring
+spec:
+  groups:
+    - name: helpdesk
+      rules:
+        - alert: HelpdeskHighErrorRate
+          expr: |
+            100 * sum(rate(http_requests_total{namespace="helpdesk", status=~"5.."}[5m]))
+              / clamp_min(sum(rate(http_requests_total{namespace="helpdesk"}[5m])), 1e-9) > 4
+          for: 2m
+          labels: {severity: critical}
+          annotations:
+            summary: "5xx error rate above 4 % for 2 minutes"
+            description: "Current 5xx rate is {{ $value | printf \"%.1f\" }} %."
+        - alert: HelpdeskHighLatencyP95
+          expr: |
+            1000 * histogram_quantile(0.95,
+              sum by (le) (rate(http_request_duration_seconds_bucket{namespace="helpdesk"}[5m]))) > 300
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: "p95 latency above 300 ms for 5 minutes"
+            description: "p95 is {{ $value | printf \"%.0f\" }} ms."
+        - alert: MySQLDown
+          expr: max(mysql_up{namespace="helpdesk"}) == 0 or absent(mysql_up{namespace="helpdesk"})
+          for: 1m
+          labels: {severity: critical}
+          annotations:
+            summary: "MySQL is down (mysqld-exporter cannot connect / no metrics)"
+        - alert: HelpdeskPodRestarting
+          expr: increase(kube_pod_container_status_restarts_total{namespace="helpdesk"}[15m]) > 2
+          labels: {severity: warning}
+          annotations:
+            summary: "Pod {{ $labels.pod }} restarted more than 2 times in 15 minutes"
+        - alert: NodeDiskAlmostFull
+          expr: 100 * (1 - node_filesystem_avail_bytes{mountpoint="/", fstype!="tmpfs"} / node_filesystem_size_bytes{mountpoint="/", fstype!="tmpfs"}) > 85
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "Root disk of {{ $labels.instance }} is more than 85 % full"

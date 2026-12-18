@@ -27,6 +27,14 @@ case "$CMD" in
     CNF="$(mktemp)"
     trap 'rm -f "$CNF"' EXIT
     printf '[client]\nhost=%s\nuser=%s\npassword=%s\n' "$MYSQL_HOST" "$MYSQL_USER" "$(cat "$MYSQL_PASSWORD_FILE")" > "$CNF"
+    # A brand-new pod may be refused for a few seconds until the NetworkPolicy controller has
+    # programmed its IP (kube-router answers "connection refused"), so wait for MySQL first.
+    for i in $(seq 1 24); do
+      if mysqladmin --defaults-extra-file="$CNF" --connect-timeout=5 ping >/dev/null 2>&1; then break; fi
+      [[ $i -eq 24 ]] && { echo "ERROR: MySQL at $MYSQL_HOST not reachable after 2 minutes" >&2; exit 1; }
+      echo "waiting for MySQL ($i/24)..."
+      sleep 5
+    done
     mysqldump --defaults-extra-file="$CNF" --single-transaction --no-tablespaces --set-gtid-purged=OFF \
       campus | gzip -9 > "$OUT"
     gzip -t "$OUT"

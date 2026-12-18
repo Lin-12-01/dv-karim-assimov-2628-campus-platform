@@ -1,0 +1,97 @@
+# Prometheus + Alertmanager + Grafana + node-exporter + kube-state-metrics (kube-prometheus-stack),
+# installed by k3s' Helm controller. Rendered by ops/deploy.sh (${GRAFANA_HOST}).
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: kube-prometheus-stack
+  namespace: kube-system
+spec:
+  repo: https://prometheus-community.github.io/helm-charts
+  chart: kube-prometheus-stack
+  targetNamespace: monitoring
+  createNamespace: true
+  timeout: 900s
+  valuesContent: |-
+    fullnameOverride: kps
+    # k3s runs these inside the k3s binary: nothing to scrape, avoid false TargetDown alerts
+    kubeControllerManager: {enabled: false}
+    kubeScheduler: {enabled: false}
+    kubeEtcd: {enabled: false}
+    kubeProxy: {enabled: false}
+    defaultRules:
+      rules:
+        etcd: false
+        kubeControllerManager: false
+        kubeSchedulerAlerting: false
+        kubeSchedulerRecording: false
+        kubeProxy: false
+    prometheusOperator:
+      resources:
+        requests: {cpu: 20m, memory: 64Mi}
+        limits: {memory: 256Mi}
+    prometheus:
+      prometheusSpec:
+        retention: 7d
+        # pick up ServiceMonitors / PrometheusRules from our own manifests (no release label needed)
+        serviceMonitorSelectorNilUsesHelmValues: false
+        podMonitorSelectorNilUsesHelmValues: false
+        ruleSelectorNilUsesHelmValues: false
+        nodeSelector: {role: server}
+        resources:
+          requests: {cpu: 100m, memory: 512Mi}
+          limits: {memory: 1536Mi}
+        storageSpec:
+          volumeClaimTemplate:
+            spec:
+              storageClassName: local-path
+              accessModes: ["ReadWriteOnce"]
+              resources:
+                requests: {storage: 5Gi}
+    alertmanager:
+      alertmanagerSpec:
+        nodeSelector: {role: server}
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits: {memory: 128Mi}
+    kube-state-metrics:
+      resources:
+        requests: {cpu: 10m, memory: 32Mi}
+        limits: {memory: 128Mi}
+    prometheus-node-exporter:
+      resources:
+        requests: {cpu: 10m, memory: 24Mi}
+        limits: {memory: 64Mi}
+    grafana:
+      fullnameOverride: grafana
+      nodeSelector: {role: server}
+      resources:
+        requests: {cpu: 50m, memory: 128Mi}
+        limits: {memory: 384Mi}
+      admin:
+        existingSecret: grafana-admin # ExternalSecret <- GCP Secret Manager
+        userKey: admin-user
+        passwordKey: admin-password
+      ingress:
+        enabled: true
+        ingressClassName: traefik
+        hosts: ["${GRAFANA_HOST}"]
+      sidecar:
+        dashboards:
+          enabled: true
+          label: grafana_dashboard
+      # Reporting reads MySQL as app_ro (SELECT only); password file from an ExternalSecret.
+      extraSecretMounts:
+        - name: mysql-ro
+          secretName: grafana-mysql-ro
+          mountPath: /etc/secrets/mysql-ro
+          readOnly: true
+      additionalDataSources:
+        - name: helpdesk-mysql (app_ro)
+          uid: helpdesk-mysql
+          type: mysql
+          url: mysql.helpdesk.svc.cluster.local:3306
+          user: app_ro
+          jsonData:
+            database: campus
+          secureJsonData:
+            password: $__file{/etc/secrets/mysql-ro/password}
