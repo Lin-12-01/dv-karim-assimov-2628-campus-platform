@@ -42,6 +42,9 @@ kubectl apply -f "$ROOT/k8s/monitoring/30-servicemonitors.yaml" -f "$ROOT/k8s/mo
 kubectl -n monitoring create configmap helpdesk-dashboard --from-file="$ROOT/k8s/monitoring/dashboards/helpdesk.json" \
   --dry-run=client -o yaml | kubectl label --local -f - grafana_dashboard=1 -o yaml | kubectl apply -f -
 
+echo ">> logging: Fluent Bit -> Cloud Logging"
+kubectl apply -f "$ROOT/k8s/logging/10-fluent-bit.yaml"
+
 echo ">> namespace + MySQL"
 kubectl apply -f "$ROOT/k8s/app/00-namespace.yaml"
 render "$ROOT/k8s/app/10-mysql.yaml" | kubectl apply -f -

@@ -221,3 +221,14 @@ resource "google_project_iam_member" "ci" {
   role    = each.value
   member  = "serviceAccount:${google_service_account.ci.email}"
 }
+
+# ---------------- Cloud Logging retention ----------------
+# Pod logs (Fluent Bit -> Cloud Logging) land in the _Default bucket. 14 days is enough to
+# investigate an incident and compare with last week, and keeps less personal data around
+# (ticket titles can contain names). Ingestion stays inside the free 50 GiB/month.
+resource "google_logging_project_bucket_config" "default" {
+  project        = var.project_id
+  location       = "global"
+  bucket_id      = "_Default"
+  retention_days = 14
+}
