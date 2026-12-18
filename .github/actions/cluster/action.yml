@@ -1,0 +1,30 @@
+# Reusable steps: keyless GCP auth (WIF) + kubectl to k3s through an IAP tunnel.
+name: cluster-access
+description: Authenticate to GCP with Workload Identity Federation and open an IAP tunnel to the k3s API
+inputs:
+  wif_provider:
+    description: Workload Identity provider resource name (repo variable GCP_WIF_PROVIDER)
+    required: true
+  service_account:
+    description: CI service account email (repo variable GCP_CI_SA)
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: google-github-actions/auth@v2
+      with:
+        workload_identity_provider: ${{ inputs.wif_provider }}
+        service_account: ${{ inputs.service_account }}
+    - uses: google-github-actions/setup-gcloud@v2
+    - name: kubeconfig from Secret Manager + IAP tunnel to 6443
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get install -y -q gettext-base >/dev/null
+        mkdir -p ~/.kube
+        gcloud secrets versions access latest --secret dv-karim-assimov-2628-kubeconfig > ~/.kube/config
+        chmod 600 ~/.kube/config
+        gcloud compute start-iap-tunnel dv-karim-assimov-2628-k3s-server 6443 \
+          --local-host-port=localhost:6443 --zone europe-west1-b > /tmp/tunnel.log 2>&1 &
+        for i in $(seq 1 30); do grep -q "Listening on port" /tmp/tunnel.log && break; sleep 1; done
+        kubectl get nodes

@@ -1,0 +1,66 @@
+# Release on tag v*: give the already-tested SHA image its semver tag, then deploy to "prod"
+# — the prod GitHub Environment requires a manual approval before this job runs.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # create the GitHub Release
+  id-token: write
+
+env:
+  REGISTRY: europe-west1-docker.pkg.dev/dv-karim-assimov-2628/dv-karim-assimov-2628-images
+  GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+  GCP_CI_SA: ${{ vars.GCP_CI_SA }}
+
+jobs:
+  tag-image:
+    name: tag image with semver
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.GCP_WIF_PROVIDER }}
+          service_account: ${{ env.GCP_CI_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: add ${{ github.ref_name }} to the image built for this commit
+        run: |
+          SRC="$REGISTRY/helpdesk:$GITHUB_SHA"
+          gcloud artifacts docker images describe "$SRC" >/dev/null || {
+            echo "::error::no image for $GITHUB_SHA - tag a commit that went through main CD"; exit 1; }
+          gcloud artifacts docker tags add "$SRC" "$REGISTRY/helpdesk:$GITHUB_REF_NAME"
+          gcloud artifacts docker tags list "$REGISTRY/helpdesk" || true
+
+  deploy-prod:
+    name: deploy prod
+    needs: [tag-image]
+    runs-on: ubuntu-latest
+    environment:
+      name: prod # required reviewer -> the run waits for "Approve and deploy"
+      url: ${{ steps.url.outputs.url }}
+    concurrency: deploy-cluster
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/cluster
+        with:
+          wif_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_CI_SA }}
+      - name: deploy ${{ github.ref_name }}
+        env:
+          GIT_SHA: ${{ github.sha }}
+        run: ./ops/deploy.sh "$GITHUB_REF_NAME" "$GITHUB_REF_NAME"
+      - name: smoke test
+        run: ./ops/smoke-test.sh "$GITHUB_SHA"
+      - id: url
+        run: |
+          IP=$(gcloud compute addresses describe dv-karim-assimov-2628-ingress-ip --region europe-west1 --format='value(address)')
+          echo "url=http://tickets.$IP.sslip.io/info" >> "$GITHUB_OUTPUT"
+      - name: GitHub Release with notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
