@@ -29,6 +29,7 @@ done
 kubectl wait --for=condition=established crd/clustersecretstores.external-secrets.io crd/externalsecrets.external-secrets.io --timeout=300s
 kubectl -n external-secrets rollout status deploy/external-secrets-webhook --timeout=300s
 kubectl apply -f "$ROOT/k8s/platform/20-cluster-secret-store.yaml"
+kubectl apply -f "$ROOT/k8s/platform/30-traefik-config.yaml"
 
 echo ">> monitoring: kube-prometheus-stack, Grafana secrets, ServiceMonitors, alerts, dashboard"
 kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -

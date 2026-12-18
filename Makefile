@@ -1,4 +1,4 @@
-.PHONY: venv test lint fmt build up down logs tf-state tf-foundation tf-platform tf-fmt secrets kube
+.PHONY: venv test lint fmt build up down logs tf-state tf-foundation tf-platform tf-fmt secrets kube tf-destroy-platform drills
 
 venv:
 	python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
@@ -42,3 +42,10 @@ secrets:
 
 kube:
 	./ops/kube.sh start
+
+# reproducibility proof: destroy the platform layer (network + VMs + k3s) and apply it again
+tf-destroy-platform:
+	terraform -chdir=infra/platform destroy
+
+drills:
+	@echo "./ops/drills/node-drain.sh | ./ops/drills/rolling-update.sh | ./ops/drills/hpa-load.sh | ./ops/rotate-app-rw.sh"
