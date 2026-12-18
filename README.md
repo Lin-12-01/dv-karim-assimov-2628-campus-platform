@@ -1,4 +1,53 @@
-# campus-app — final project template
+# IT helpdesk tickets — `dv-karim-assimov-2628`
+
+**CSS4003 DevOps 2 final project — "My Service in Production".**
+Karim Asimov (S23067545), Narxoz University. Track: **GCP**.
+
+An IT helpdesk ticket service (FastAPI + self-hosted MySQL) and the whole
+production platform around it: Terraform, k3s on 2 VMs, CI/CD with security
+gates, secrets from GCP Secret Manager, Prometheus + Grafana, Fluent Bit →
+Cloud Logging, backups to Cloud Storage.
+
+## My variant
+
+| Field | Value |
+|---|---|
+| theme | IT helpdesk tickets (items = tickets with `priority` and `status`) |
+| resource_prefix | `dv-karim-assimov-2628` |
+| vpc_cidr | `10.181.0.0/16` |
+| db_engine | mysql (self-hosted) |
+| clickhouse_required | no |
+| cluster | k3s-2-nodes |
+| logging_stack | cloud-logging-fluentbit |
+| password_min_length | 14 |
+| password_require_symbol | no |
+| hpa_cpu_target | 70 % |
+| alert_error_rate_pct | 4 % |
+| alert_p95_ms | 300 ms |
+| backup_cron_utc | `52 4 * * *` |
+| backup_retention_days | 7 |
+
+Single source of truth: [`variant.env`](variant.env); [`tests/test_variant.py`](tests/test_variant.py)
+fails CI if a value drifts.
+
+## Tickets API
+
+| Method | Path | Body |
+|---|---|---|
+| GET | `/api/tickets` (alias `/api/items`) | — |
+| POST | `/api/tickets` | `{"title": "...", "description": "...", "priority": "low\|medium\|high\|critical", "status": "open\|in_progress\|resolved\|closed"}` |
+| GET / PUT / DELETE | `/api/tickets/{id}` | — / same as POST / — |
+
+```bash
+curl -X POST localhost:8000/api/tickets -H 'content-type: application/json' \
+  -d '{"title":"Printer on 3rd floor is jammed","priority":"high"}'
+```
+
+---
+
+*The rest of this README comes from the course template and describes the base app.*
+
+## campus-app — final project template
 
 > **CSS4003 DevOps 2 — Final Project template (Narxoz University).** Click **“Use this template”** to create your own public repo.
 > Assignment: [final-project.pdf](https://weeebdev-edu.github.io/css4003/pdfs/final-project.pdf) · Rubric: [final-project-rubric.pdf](https://weeebdev-edu.github.io/css4003/pdfs/final-project-rubric.pdf) · Report template: [final-project-report-template.pdf](https://weeebdev-edu.github.io/css4003/pdfs/final-project-report-template.pdf) · Free tier guide: [free-tier-guide.pdf](https://weeebdev-edu.github.io/css4003/pdfs/free-tier-guide.pdf)

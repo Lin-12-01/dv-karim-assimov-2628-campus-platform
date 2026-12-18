@@ -7,6 +7,7 @@ import sys
 import time
 import uuid
 from contextlib import asynccontextmanager
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -25,9 +26,17 @@ log = logging.getLogger("campus")
 HOSTNAME = socket.gethostname()
 
 
+Priority = Literal["low", "medium", "high", "critical"]
+Status = Literal["open", "in_progress", "resolved", "closed"]
+
+
 class ItemIn(BaseModel):
+    """An IT helpdesk ticket (the app's "item")."""
+
     title: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=5000)
+    priority: Priority = "medium"
+    status: Status = "open"
 
 
 class ItemOut(ItemIn):
@@ -45,6 +54,8 @@ def to_out(item: Item) -> ItemOut:
         id=item.id,
         title=item.title,
         description=item.description,
+        priority=item.priority or "medium",
+        status=item.status or "open",
         created_at=item.created_at.isoformat(),
         attachment_name=item.attachment_name,
     )
@@ -109,6 +120,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             f"<h1>{html.escape(settings.app_name)}</h1>"
             f"<p>Owner: <b>{html.escape(settings.app_owner)}</b></p>"
             f"<p>Version {html.escape(settings.app_version)} · served by {html.escape(HOSTNAME)}</p>"
+            "<p>Tickets API: <code>GET/POST /api/tickets</code> (alias of <code>/api/items</code>)</p>"
         )
 
     @app.get("/info")
@@ -143,15 +155,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return Response(generate_latest(registry), media_type=CONTENT_TYPE_LATEST)
 
     @app.get("/api/items", response_model=list[ItemOut])
+    @app.get("/api/tickets", response_model=list[ItemOut])
     def list_items(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0)):
         with db.session() as s:
             rows = s.scalars(select(Item).order_by(Item.id).limit(limit).offset(offset)).all()
             return [to_out(i) for i in rows]
 
     @app.post("/api/items", response_model=ItemOut, status_code=201)
+    @app.post("/api/tickets", response_model=ItemOut, status_code=201)
     def create_item(body: ItemIn):
         with db.session() as s:
-            item = Item(title=body.title, description=body.description)
+            item = Item(title=body.title, description=body.description, priority=body.priority, status=body.status)
             s.add(item)
             s.commit()
             app.state.analytics.record("create", item.id)
@@ -160,24 +174,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def get_or_404(s, item_id: int) -> Item:
         item = s.get(Item, item_id)
         if not item:
-            raise HTTPException(404, "item not found")
+            raise HTTPException(404, "ticket not found")
         return item
 
     @app.get("/api/items/{item_id}", response_model=ItemOut)
+    @app.get("/api/tickets/{item_id}", response_model=ItemOut)
     def get_item(item_id: int):
         with db.session() as s:
             return to_out(get_or_404(s, item_id))
 
     @app.put("/api/items/{item_id}", response_model=ItemOut)
+    @app.put("/api/tickets/{item_id}", response_model=ItemOut)
     def update_item(item_id: int, body: ItemIn):
         with db.session() as s:
             item = get_or_404(s, item_id)
             item.title, item.description = body.title, body.description
+            item.priority, item.status = body.priority, body.status
             s.commit()
             app.state.analytics.record("update", item.id)
             return to_out(item)
 
     @app.delete("/api/items/{item_id}", status_code=204)
+    @app.delete("/api/tickets/{item_id}", status_code=204)
     def delete_item(item_id: int):
         with db.session() as s:
             s.delete(get_or_404(s, item_id))
@@ -212,7 +230,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/admin/check-password")
     def password_policy(body: PasswordIn):
-        return check_password(body.password, settings.password_min_length)
+        return check_password(body.password, settings.password_min_length, settings.password_require_symbol)
 
     return app
 
