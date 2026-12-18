@@ -7,3 +7,13 @@
 DS017
 DS-0017
 AVD-DS-0017
+
+# GCP-0027 "firewall allows unrestricted public ingress": rule dv-karim-assimov-2628-allow-web
+# opens ONLY tcp 80/443 to the k3s server — it is the single public ingress (Traefik).
+# SSH and 6443 are reachable only from Google IAP (35.235.240.0/20).
+GCP-0027
+AVD-GCP-0027
+# GCP-0031 "instance has a public IP": only the k3s server has one (the ingress entry point).
+# The agent (MySQL) has no external IP and lives in the private subnet behind Cloud NAT.
+GCP-0031
+AVD-GCP-0031

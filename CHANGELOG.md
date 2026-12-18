@@ -6,6 +6,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 ## [Unreleased]
 
 ### Added
+- Terraform (remote state in GCS): `infra/foundation` (Artifact Registry with immutable tags,
+  backups bucket with 7-day lifecycle, files bucket, Secret Manager placeholders, node and CI
+  service accounts, Workload Identity Federation for GitHub) and `infra/platform` (VPC
+  10.181.0.0/16 with public/private subnets, Cloud NAT, least-privilege firewall, k3s server +
+  agent VMs bootstrapped by startup scripts). `ops/set-secrets.sh`, `ops/kube.sh` (kubectl via IAP).
 - CI security gates on every PR, all required to merge: gitleaks (full history),
   pip-audit, Trivy image scan (fails on fixable HIGH/CRITICAL), Trivy IaC scan,
   password-policy job (`ops/check-password-policy.sh`) using the variant's examples.

@@ -1,0 +1,29 @@
+#!/bin/bash
+# k3s AGENT bootstrap — rendered by Terraform, runs on EVERY boot (idempotent).
+# Log: /var/log/k3s-bootstrap.log
+set -euo pipefail
+exec > >(tee -a /var/log/k3s-bootstrap.log) 2>&1
+echo "=== $(date -Is) k3s agent bootstrap ==="
+
+PROJECT="${project_id}"
+TOKEN_SECRET="${token_secret}"
+SERVER_IP="${server_ip}"
+NODE_IP="${node_ip}"
+GCLOUD="$(command -v gcloud || echo /snap/bin/gcloud)"
+
+retry() { local n=0; until "$@"; do n=$((n + 1)); [ "$n" -ge 60 ] && return 1; sleep 10; done; }
+
+TOKEN="$(retry "$GCLOUD" secrets versions access latest --secret="$TOKEN_SECRET" --project="$PROJECT")"
+
+# wait until the server's supervisor answers (it may still be installing)
+retry curl -sk "https://$SERVER_IP:6443/ping" -o /dev/null
+echo "server $SERVER_IP is up"
+
+if ! systemctl is-active --quiet k3s-agent; then
+  retry curl -sfL https://get.k3s.io -o /tmp/k3s-install.sh
+  INSTALL_K3S_CHANNEL=stable K3S_URL="https://$SERVER_IP:6443" K3S_TOKEN="$TOKEN" sh /tmp/k3s-install.sh agent \
+    --node-ip "$NODE_IP" \
+    --node-label role=agent \
+    --node-label tier=private
+fi
+echo "=== $(date -Is) k3s agent bootstrap done ==="
