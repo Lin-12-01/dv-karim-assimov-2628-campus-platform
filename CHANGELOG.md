@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-18
+
 ### Added
 - CD: on merge to `main` the image is built and pushed with the git-SHA tag (keyless WIF auth),
   then deployed to k3s through an IAP tunnel and smoke-tested. Release on tag `v*`: the same image
