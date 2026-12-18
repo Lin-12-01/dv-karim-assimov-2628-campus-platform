@@ -92,6 +92,8 @@ data:
     -- backup: read-only for mysqldump (CronJob)
     CREATE USER 'backup'@'10.42.%' IDENTIFIED BY '$BACKUP_PW' WITH MAX_USER_CONNECTIONS 2;
     GRANT SELECT, SHOW VIEW, TRIGGER, EVENT, LOCK TABLES ON campus.* TO 'backup'@'10.42.%';
+    -- mysqldump --single-transaction may need FLUSH_TABLES (narrow dynamic privilege, not RELOAD)
+    GRANT FLUSH_TABLES ON *.* TO 'backup'@'10.42.%';
     EOSQL
 ---
 apiVersion: v1
@@ -189,7 +191,7 @@ spec:
           requests:
             storage: 5Gi
 ---
-# Only the app and the backup job may talk to MySQL.
+# Only the app, the backup job and mysql itself (ops/db-roles-test.sh connects to its own pod IP) may talk to MySQL.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -203,6 +205,6 @@ spec:
     - from:
         - podSelector:
             matchExpressions:
-              - {key: app, operator: In, values: ["helpdesk", "mysql-backup"]}
+              - {key: app, operator: In, values: ["helpdesk", "mysql-backup", "mysql"]}
       ports:
         - {protocol: TCP, port: 3306}

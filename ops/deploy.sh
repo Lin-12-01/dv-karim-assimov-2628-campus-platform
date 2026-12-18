@@ -44,4 +44,7 @@ if ! kubectl -n helpdesk rollout status deploy/helpdesk --timeout=300s; then
   kubectl -n helpdesk rollout status deploy/helpdesk --timeout=300s || true
   exit 1
 fi
+echo ">> backup CronJob (52 4 * * * UTC) + ops scripts"
+kubectl -n helpdesk create configmap ops-scripts --from-file="$ROOT/ops/backup.sh" --dry-run=client -o yaml | kubectl apply -f -
+render "$ROOT/k8s/app/30-backup.yaml" | kubectl apply -f -
 echo "OK: http://$INGRESS_HOST  ($APP_VERSION)"

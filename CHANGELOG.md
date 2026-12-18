@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 
 ## [Unreleased]
 
+### Added
+- Backups: CronJob `mysql-backup` on `52 4 * * *` UTC (mysqldump as the read-only `backup` user ->
+  gzip -> gs://dv-karim-assimov-2628-backups/mysql/, deleted after 7 days by the lifecycle rule).
+  Ops scripts with `set -euo pipefail` and usage: `ops/backup.sh`, `ops/restore.sh`,
+  `ops/healthcheck.sh`, `ops/db-roles-test.sh` (least privilege + password policy proof).
+
 ## [0.1.0] - 2026-12-18
 
 ### Added

@@ -1,0 +1,84 @@
+# Scheduled MySQL backup (variant backup_cron_utc = "52 4 * * *", UTC).
+# initContainer (mysql image): ops/backup.sh dump  -> /backup/campus-<UTC>.sql.gz
+# container (app image, has google-cloud-storage): ops/backup.sh upload -> gs://…-backups/mysql/
+# Credentials: backup user's password from the mysql-auth Secret (ExternalSecret); GCS access via
+# the node's service account. Retention: bucket lifecycle deletes objects after 7 days.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: mysql-backup
+  namespace: helpdesk
+spec:
+  schedule: "52 4 * * *"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels: {app: mysql-backup}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          imagePullSecrets:
+            - name: ar-pull
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile: {type: RuntimeDefault}
+          initContainers:
+            - name: dump
+              image: mysql:8.4.6
+              command: ["bash", "/ops/backup.sh", "dump", "/backup/campus.sql.gz"]
+              env:
+                - {name: MYSQL_HOST, value: mysql.helpdesk.svc.cluster.local}
+                - {name: MYSQL_USER, value: backup}
+                - {name: MYSQL_PASSWORD_FILE, value: /run/secrets/mysql/backup}
+              resources:
+                requests: {cpu: 50m, memory: 64Mi}
+                limits: {cpu: 500m, memory: 256Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: ["ALL"]}
+              volumeMounts:
+                - {name: ops, mountPath: /ops, readOnly: true}
+                - {name: auth, mountPath: /run/secrets/mysql, readOnly: true}
+                - {name: backup, mountPath: /backup}
+                - {name: tmp, mountPath: /tmp}
+          containers:
+            - name: upload
+              image: ${IMAGE}
+              # name the object with the run's UTC timestamp, then upload
+              command:
+                - bash
+                - -c
+                - 'f=/backup/campus-$(date -u +%Y%m%dT%H%M%SZ).sql.gz && mv /backup/campus.sql.gz "$f" && bash /ops/backup.sh upload "$f"'
+              env:
+                - {name: BUCKET, value: dv-karim-assimov-2628-backups}
+              resources:
+                requests: {cpu: 50m, memory: 128Mi}
+                limits: {cpu: 500m, memory: 256Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: ["ALL"]}
+              volumeMounts:
+                - {name: ops, mountPath: /ops, readOnly: true}
+                - {name: backup, mountPath: /backup}
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - name: ops
+              configMap: {name: ops-scripts}
+            - name: auth
+              secret: {secretName: mysql-auth, defaultMode: 0440}
+            - name: backup
+              emptyDir: {}
+            - name: tmp
+              emptyDir: {}
