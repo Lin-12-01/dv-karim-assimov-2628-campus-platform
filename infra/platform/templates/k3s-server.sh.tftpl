@@ -1,0 +1,88 @@
+#!/bin/bash
+# k3s SERVER bootstrap — rendered by Terraform, runs on EVERY boot (idempotent).
+# Log: /var/log/k3s-bootstrap.log  (and `journalctl -u google-startup-scripts`)
+set -euo pipefail
+exec > >(tee -a /var/log/k3s-bootstrap.log) 2>&1
+echo "=== $(date -Is) k3s server bootstrap ==="
+
+PROJECT="${project_id}"
+TOKEN_SECRET="${token_secret}"
+KUBECONFIG_SECRET="${kubeconfig_secret}"
+REGISTRY_HOST="${registry_host}"
+APP_NS="${app_namespace}"
+NODE_IP="${node_ip}"
+PUBLIC_IP="${public_ip}"
+GCLOUD="$(command -v gcloud || echo /snap/bin/gcloud)"
+
+retry() { local n=0; until "$@"; do n=$((n + 1)); [ "$n" -ge 60 ] && return 1; sleep 10; done; }
+
+# 1) join token from Secret Manager (VM service account, no keys on disk in git)
+TOKEN="$(retry "$GCLOUD" secrets versions access latest --secret="$TOKEN_SECRET" --project="$PROJECT")"
+
+# 2) install k3s server once
+if ! systemctl is-active --quiet k3s; then
+  retry curl -sfL https://get.k3s.io -o /tmp/k3s-install.sh
+  INSTALL_K3S_CHANNEL=stable K3S_TOKEN="$TOKEN" sh /tmp/k3s-install.sh server \
+    --node-ip "$NODE_IP" \
+    --advertise-address "$NODE_IP" \
+    --tls-san "$PUBLIC_IP" \
+    --tls-san 127.0.0.1 \
+    --write-kubeconfig-mode 0600 \
+    --node-label role=server \
+    --node-label tier=public
+fi
+until k3s kubectl get --raw /readyz >/dev/null 2>&1; do sleep 5; done
+echo "k3s API ready"
+
+# 3) publish the kubeconfig (server https://127.0.0.1:6443 = reached through an IAP tunnel)
+#    so CD and the laptop can use kubectl without opening 6443 to the internet.
+NEW="$(cat /etc/rancher/k3s/k3s.yaml)"
+OLD="$("$GCLOUD" secrets versions access latest --secret="$KUBECONFIG_SECRET" --project="$PROJECT" 2>/dev/null || true)"
+if [ "$NEW" != "$OLD" ]; then
+  printf '%s' "$NEW" | "$GCLOUD" secrets versions add "$KUBECONFIG_SECRET" --project="$PROJECT" --data-file=- >/dev/null
+  echo "kubeconfig published to Secret Manager"
+fi
+
+# 4) Artifact Registry pull secret, refreshed every 30 min from the VM's service-account token
+cat > /etc/default/ar-pull-secret <<CFG
+REGISTRY_HOST=$REGISTRY_HOST
+APP_NS=$APP_NS
+CFG
+cat > /usr/local/bin/ar-pull-secret.sh <<'SCRIPT'
+#!/bin/bash
+# Creates/refreshes the docker-registry secret "ar-pull" with a short-lived OAuth token.
+set -euo pipefail
+. /etc/default/ar-pull-secret
+TOKEN="$(curl -sf -H 'Metadata-Flavor: Google' \
+  http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token |
+  python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')"
+k3s kubectl create namespace "$APP_NS" --dry-run=client -o yaml | k3s kubectl apply -f - >/dev/null
+k3s kubectl -n "$APP_NS" create secret docker-registry ar-pull \
+  --docker-server="$REGISTRY_HOST" --docker-username=oauth2accesstoken --docker-password="$TOKEN" \
+  --dry-run=client -o yaml | k3s kubectl apply -f - >/dev/null
+k3s kubectl -n "$APP_NS" patch serviceaccount default -p '{"imagePullSecrets":[{"name":"ar-pull"}]}' >/dev/null
+echo "ar-pull secret refreshed in namespace $APP_NS"
+SCRIPT
+chmod 0755 /usr/local/bin/ar-pull-secret.sh
+cat > /etc/systemd/system/ar-pull-secret.service <<'UNIT'
+[Unit]
+Description=Refresh Artifact Registry pull secret for k3s
+After=k3s.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/ar-pull-secret.sh
+UNIT
+cat > /etc/systemd/system/ar-pull-secret.timer <<'UNIT'
+[Unit]
+Description=Refresh Artifact Registry pull secret every 30 minutes
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=30min
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now ar-pull-secret.timer
+systemctl start ar-pull-secret.service || true
+
+echo "=== $(date -Is) k3s server bootstrap done ==="
