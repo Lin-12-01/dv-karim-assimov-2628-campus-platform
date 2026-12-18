@@ -24,6 +24,8 @@ if ! systemctl is-active --quiet k3s-agent; then
   INSTALL_K3S_CHANNEL=stable K3S_URL="https://$SERVER_IP:6443" K3S_TOKEN="$TOKEN" sh /tmp/k3s-install.sh agent \
     --node-ip "$NODE_IP" \
     --node-label role=agent \
-    --node-label tier=private
+    --node-label tier=private \
+    --kubelet-arg=kube-reserved=cpu=100m,memory=256Mi \
+    --kubelet-arg=system-reserved=cpu=100m,memory=256Mi
 fi
 echo "=== $(date -Is) k3s agent bootstrap done ==="

@@ -1,0 +1,19 @@
+== 2026-12-18T18:08:15Z before
+NAME       REFERENCE             TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+helpdesk   Deployment/helpdesk   cpu: 3%/70%   2         6         2          3h18m
+pod/load created
+18:08:18 cpu=3% replicas=2 desired=2
+18:08:33 cpu=9% replicas=2 desired=2
+18:08:49 cpu=430% replicas=2 desired=4
+18:09:04 cpu=499% replicas=4 desired=4
+18:09:20 cpu=249% replicas=4 desired=6
+18:09:35 cpu=426% replicas=6 desired=6
+18:09:49 cpu=19% replicas=6 desired=6
+18:10:05 cpu=4% replicas=6 desired=6
+18:10:20 cpu=4% replicas=6 desired=6
+18:10:36 cpu=4% replicas=6 desired=6
+18:10:51 cpu=4% replicas=6 desired=6
+18:11:07 cpu=4% replicas=6 desired=6
+18:11:22 cpu=4% replicas=6 desired=6
+18:11:38 cpu=4% replicas=6 desired=5
+18:11:53 cpu=4% replicas=5 desired=5

@@ -29,7 +29,9 @@ if ! systemctl is-active --quiet k3s; then
     --tls-san 127.0.0.1 \
     --write-kubeconfig-mode 0600 \
     --node-label role=server \
-    --node-label tier=public
+    --node-label tier=public \
+    --kubelet-arg=kube-reserved=cpu=250m,memory=512Mi \
+    --kubelet-arg=system-reserved=cpu=150m,memory=384Mi
 fi
 until k3s kubectl get --raw /readyz >/dev/null 2>&1; do sleep 5; done
 echo "k3s API ready"

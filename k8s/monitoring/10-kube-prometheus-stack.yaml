@@ -39,7 +39,9 @@ spec:
         nodeSelector: {role: server}
         resources:
           requests: {cpu: 100m, memory: 512Mi}
-          limits: {memory: 1536Mi}
+          # CPU cap: after a drain/uncordon Prometheus replays its WAL and must not starve
+          # the k3s control plane + ingress that share the server node (drill finding).
+          limits: {cpu: 500m, memory: 1536Mi}
         storageSpec:
           volumeClaimTemplate:
             spec:
