@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-19
+
 ### Added
 - Monitoring: kube-prometheus-stack (Prometheus 7-day retention, Alertmanager, Grafana with admin
   password from Secret Manager, node-exporter, kube-state-metrics), mysqld-exporter sidecar (app_ro),
