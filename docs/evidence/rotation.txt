@@ -1,0 +1,23 @@
+== 2026-12-18T18:14:36Z secret versions before
+NAME  STATE    CREATED              DESTROYED
+1     [32menabled[39;0m  2026-12-18T14:10:13  -
+k8s secret hash before: 86ab9522d797
+== 1. MySQL: new password, old one still valid (dual password)
+== 2. Secret Manager: add version
+Created version [2] of the secret [dv-karim-assimov-2628-mysql-app-rw].
+== 3. External Secrets: force sync
+externalsecret.external-secrets.io/helpdesk-app annotated
+k8s secret hash after:  1892e053b36e
+== 4. rolling restart of the app
+deployment.apps/helpdesk restarted
+Waiting for deployment "helpdesk" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "helpdesk" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "helpdesk" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "helpdesk" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "helpdesk" rollout to finish: 1 old replicas are pending termination...
+deployment "helpdesk" successfully rolled out
+== 5. app works with the NEW password
+ok   /healthz 200
+ok   /readyz {"ready":true,"checks":{"db":true,"storage":true}}
+FAIL pods: helpdesk-7bfd647474-bvszv Terminating
+UNHEALTHY: http://tickets.207.175.1.106.sslip.io

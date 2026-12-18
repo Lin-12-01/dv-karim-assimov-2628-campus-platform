@@ -14,14 +14,14 @@ kubectl -n default run load --image=williamyeh/hey --restart=Never -- \
   -z "${MIN}m" -c "$C" http://helpdesk.helpdesk.svc.cluster.local/api/tickets
 END=$((SECONDS + MIN * 60 + 30))
 while (( SECONDS < END )); do
-  echo "$(date -u +%T) $(kubectl -n helpdesk get hpa helpdesk --no-headers | awk '{print "cpu="$3, "replicas="$6}')"
+  echo "$(date -u +%T) $(kubectl -n helpdesk get hpa helpdesk -o jsonpath='cpu={.status.currentMetrics[0].resource.current.averageUtilization}% replicas={.status.currentReplicas} desired={.status.desiredReplicas}')"
   sleep 15
 done
 echo "== hey summary"; kubectl -n default logs load | sed -n '1,25p'
 kubectl -n default delete pod load --ignore-not-found >/dev/null
 echo "== scale-in (stabilization 120 s, then 1 pod/min)"
 for _ in $(seq 1 16); do
-  echo "$(date -u +%T) $(kubectl -n helpdesk get hpa helpdesk --no-headers | awk '{print "cpu="$3, "replicas="$6}')"
+  echo "$(date -u +%T) $(kubectl -n helpdesk get hpa helpdesk -o jsonpath='cpu={.status.currentMetrics[0].resource.current.averageUtilization}% replicas={.status.currentReplicas} desired={.status.desiredReplicas}')"
   sleep 15
 done
 kubectl -n helpdesk get hpa helpdesk

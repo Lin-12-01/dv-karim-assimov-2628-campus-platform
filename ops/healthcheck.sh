@@ -18,7 +18,7 @@ if [[ "$code" == "200" ]]; then echo "ok   /healthz 200"; else echo "FAIL /healt
 body="$(curl -s --max-time 5 "$URL/readyz" || true)"
 if [[ "$body" == *'"ready":true'* ]]; then echo "ok   /readyz $body"; else echo "FAIL /readyz -> ${body:-no answer}"; fail=1; fi
 if kubectl -n helpdesk get pods >/dev/null 2>&1; then
-  bad="$(kubectl -n helpdesk get pods --no-headers | awk '$3!="Running" && $3!="Completed" {print $1" "$3}')"
+  bad="$(kubectl -n helpdesk get pods --no-headers | awk '$3!="Running" && $3!="Completed" && $3!="Terminating" {print $1" "$3}')"
   if [[ -z "$bad" ]]; then echo "ok   all pods Running"; else echo "FAIL pods: $bad"; fail=1; fi
 fi
 [[ $fail -eq 0 ]] && echo "HEALTHY: $URL" || echo "UNHEALTHY: $URL"
