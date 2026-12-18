@@ -1,0 +1,64 @@
+# Variant logging_stack = cloud-logging-fluentbit:
+# Fluent Bit DaemonSet (one per node) tails every container log, adds Kubernetes metadata,
+# parses our JSON lines and ships them to Google Cloud Logging (resource type k8s_container).
+# Credentials: the node's service account via the metadata server (roles/logging.logWriter) — no keys.
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: fluent-bit
+  namespace: kube-system
+spec:
+  repo: https://fluent.github.io/helm-charts
+  chart: fluent-bit
+  targetNamespace: logging
+  createNamespace: true
+  valuesContent: |-
+    resources:
+      requests: {cpu: 20m, memory: 32Mi}
+      limits: {memory: 128Mi}
+    tolerations:
+      - operator: Exists
+    config:
+      service: |
+        [SERVICE]
+            Daemon Off
+            Flush 5
+            Log_Level info
+            Parsers_File /fluent-bit/etc/parsers.conf
+            HTTP_Server On
+            HTTP_Listen 0.0.0.0
+            HTTP_Port 2020
+            Health_Check On
+      inputs: |
+        [INPUT]
+            Name tail
+            Path /var/log/containers/*.log
+            Exclude_Path /var/log/containers/fluent-bit*.log
+            multiline.parser cri
+            Tag kube.*
+            Mem_Buf_Limit 10MB
+            Skip_Long_Lines On
+            Refresh_Interval 10
+      filters: |
+        [FILTER]
+            Name kubernetes
+            Match kube.*
+            Merge_Log On
+            Keep_Log Off
+            K8S-Logging.Parser On
+            K8S-Logging.Exclude On
+        # health/readiness probes every few seconds are noise, not information
+        [FILTER]
+            Name grep
+            Match kube.*
+            Exclude path ^/(healthz|readyz|metrics)$
+      outputs: |
+        [OUTPUT]
+            Name stackdriver
+            Match kube.*
+            resource k8s_container
+            k8s_cluster_name dv-karim-assimov-2628-k3s
+            k8s_cluster_location europe-west1-b
+            tag_prefix kube.var.log.containers.
+            severity_key level
+            workers 1
