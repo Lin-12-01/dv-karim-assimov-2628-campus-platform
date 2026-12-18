@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 ## [Unreleased]
 
 ### Added
+- CD: on merge to `main` the image is built and pushed with the git-SHA tag (keyless WIF auth),
+  then deployed to k3s through an IAP tunnel and smoke-tested. Release on tag `v*`: the same image
+  gets the semver tag and is deployed to the `prod` GitHub Environment after manual approval.
+  One-click rollback workflow (`ops/rollback.sh`), `ops/smoke-test.sh`.
 - Kubernetes manifests (`k8s/`): External Secrets Operator (k3s HelmChart) + ClusterSecretStore
   for GCP Secret Manager; MySQL 8.4 StatefulSet with PVC on the private agent node, roles
   admin/app_rw/app_ro/backup and validate_password (14, no symbol); app Deployment (2 replicas,

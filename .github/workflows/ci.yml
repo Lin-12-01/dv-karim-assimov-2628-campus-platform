@@ -12,7 +12,12 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }} # never cancel a running deploy on main
+
+env:
+  REGISTRY: europe-west1-docker.pkg.dev/dv-karim-assimov-2628/dv-karim-assimov-2628-images
+  GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+  GCP_CI_SA: ${{ vars.GCP_CI_SA }}
 
 jobs:
   test:
@@ -152,3 +157,51 @@ jobs:
           cat app.log; exit 1
       - name: weak passwords must FAIL, strong ones must PASS
         run: ./ops/check-password-policy.sh http://127.0.0.1:8000
+
+  # ---------------- CD: only on merge to main ----------------
+  publish:
+    name: publish
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, gitleaks, pip-audit, trivy-image, iac-scan, terraform, password-policy]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # GitHub OIDC token -> Workload Identity Federation (no JSON keys)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.GCP_WIF_PROVIDER }}
+          service_account: ${{ env.GCP_CI_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: build + push image tagged with the git SHA (immutable, never latest)
+        run: |
+          gcloud auth configure-docker europe-west1-docker.pkg.dev --quiet
+          IMAGE="$REGISTRY/helpdesk:$GITHUB_SHA"
+          if gcloud artifacts docker images describe "$IMAGE" >/dev/null 2>&1; then
+            echo "$IMAGE already exists (immutable tag) - skip build"
+          else
+            docker build -t "$IMAGE" .
+            docker push "$IMAGE"
+          fi
+
+  deploy:
+    name: deploy
+    needs: [publish]
+    runs-on: ubuntu-latest
+    concurrency: deploy-cluster
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/cluster
+        with:
+          wif_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_CI_SA }}
+      - name: deploy SHA (rollout gated by readiness; auto rollback on failure)
+        env:
+          GIT_SHA: ${{ github.sha }}
+        run: ./ops/deploy.sh "$GITHUB_SHA" "main-${GITHUB_SHA::7}"
+      - name: smoke test through the ingress
+        run: ./ops/smoke-test.sh "$GITHUB_SHA"

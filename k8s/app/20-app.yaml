@@ -28,8 +28,6 @@ metadata:
 data:
   APP_NAME: "IT helpdesk tickets"
   APP_OWNER: "Karim Asimov (S23067545)"
-  APP_VERSION: "${APP_VERSION}"
-  GIT_SHA: "${GIT_SHA}"
   DB_URL: "mysql+pymysql://app_rw:${DB_PASSWORD}@mysql.helpdesk.svc.cluster.local:3306/campus"
   STORAGE_BACKEND: "gcs"
   BUCKET: "dv-karim-assimov-2628-files"
@@ -86,6 +84,11 @@ spec:
           envFrom:
             - configMapRef: {name: helpdesk-config}
           env:
+            # version info lives in the pod template, so `kubectl rollout undo` restores it too
+            - name: APP_VERSION
+              value: "${APP_VERSION}"
+            - name: GIT_SHA
+              value: "${GIT_SHA}"
             - name: SECRET_KEY_FILE
               value: /run/secrets/app/secret-key
             - name: DB_PASSWORD_FILE
