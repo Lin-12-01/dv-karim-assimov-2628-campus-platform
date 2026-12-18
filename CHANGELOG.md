@@ -6,6 +6,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 ## [Unreleased]
 
 ### Added
+- Monitoring: kube-prometheus-stack (Prometheus 7-day retention, Alertmanager, Grafana with admin
+  password from Secret Manager, node-exporter, kube-state-metrics), mysqld-exporter sidecar (app_ro),
+  ServiceMonitors for the app and MySQL, alert rules (5xx > 4 %, p95 > 300 ms, MySQL down, pod
+  restarts, disk), Grafana dashboard `k8s/monitoring/dashboards/helpdesk.json` (RED, pods, nodes, DB,
+  tickets by status via a MySQL datasource as app_ro).
 - Backups: CronJob `mysql-backup` on `52 4 * * *` UTC (mysqldump as the read-only `backup` user ->
   gzip -> gs://dv-karim-assimov-2628-backups/mysql/, deleted after 7 days by the lifecycle rule).
   Ops scripts with `set -euo pipefail` and usage: `ops/backup.sh`, `ops/restore.sh`,
