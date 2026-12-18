@@ -11,6 +11,7 @@ locals {
     "mysql-admin",
     "mysql-app-rw",
     "mysql-app-ro",
+    "mysql-backup",
     "app-secret-key",
     "grafana-admin",
   ])
@@ -155,8 +156,12 @@ resource "google_storage_bucket_iam_member" "node_backups" {
 }
 
 resource "google_storage_bucket_iam_member" "node_files" {
+  for_each = toset([
+    "roles/storage.objectAdmin",        # upload / download ticket attachments
+    "roles/storage.legacyBucketReader", # storage.buckets.get for the app's /readyz storage check
+  ])
   bucket = google_storage_bucket.files.name
-  role   = "roles/storage.objectAdmin"
+  role   = each.value
   member = "serviceAccount:${google_service_account.node.email}"
 }
 

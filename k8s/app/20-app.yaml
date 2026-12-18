@@ -1,0 +1,194 @@
+# The helpdesk app. Rendered by ops/deploy.sh: only ${IMAGE} ${INGRESS_HOST} ${APP_VERSION} ${GIT_SHA}
+# are substituted (the literal ${DB_PASSWORD} in DB_URL is filled in by the app itself).
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: helpdesk-app
+  namespace: helpdesk
+spec:
+  refreshInterval: 1m
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: gcp-secret-manager
+  target:
+    name: helpdesk-app
+    creationPolicy: Owner
+  data:
+    - secretKey: secret-key
+      remoteRef: {key: dv-karim-assimov-2628-app-secret-key}
+    - secretKey: db-password
+      remoteRef: {key: dv-karim-assimov-2628-mysql-app-rw}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: helpdesk-config
+  namespace: helpdesk
+data:
+  APP_NAME: "IT helpdesk tickets"
+  APP_OWNER: "Karim Asimov (S23067545)"
+  APP_VERSION: "${APP_VERSION}"
+  GIT_SHA: "${GIT_SHA}"
+  DB_URL: "mysql+pymysql://app_rw:${DB_PASSWORD}@mysql.helpdesk.svc.cluster.local:3306/campus"
+  STORAGE_BACKEND: "gcs"
+  BUCKET: "dv-karim-assimov-2628-files"
+  LOG_LEVEL: "INFO"
+  LOG_FORMAT: "json"
+  # variant: password_min_length=14, password_require_symbol=no (not secrets, just policy)
+  PASSWORD_MIN_LENGTH: "14"
+  PASSWORD_REQUIRE_SYMBOL: "no"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: helpdesk
+  namespace: helpdesk
+  labels: {app: helpdesk}
+  annotations:
+    kubernetes.io/change-cause: "deploy ${APP_VERSION} (${GIT_SHA})"
+spec:
+  replicas: 2
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels: {app: helpdesk}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0 # zero-downtime rolling update
+  template:
+    metadata:
+      labels: {app: helpdesk}
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: ar-pull # refreshed every 30 min by a systemd timer on the k3s server
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {app: helpdesk}
+      containers:
+        - name: app
+          image: ${IMAGE}
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef: {name: helpdesk-config}
+          env:
+            - name: SECRET_KEY_FILE
+              value: /run/secrets/app/secret-key
+            - name: DB_PASSWORD_FILE
+              value: /run/secrets/app/db-password
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 5
+            failureThreshold: 2
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "10"] # let Traefik stop sending traffic before shutdown
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: secrets, mountPath: /run/secrets/app, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+            - {name: data, mountPath: /app/data}
+      volumes:
+        - name: secrets
+          secret: {secretName: helpdesk-app, defaultMode: 0440}
+        - name: tmp
+          emptyDir: {}
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: helpdesk
+  namespace: helpdesk
+  labels: {app: helpdesk}
+spec:
+  selector: {app: helpdesk}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: helpdesk
+  namespace: helpdesk
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: ${INGRESS_HOST}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: helpdesk, port: {name: http}}
+---
+# Variant hpa_cpu_target = 70 %
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: helpdesk
+  namespace: helpdesk
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: helpdesk
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleUp:
+      policies:
+        - {type: Pods, value: 2, periodSeconds: 30}
+    scaleDown:
+      stabilizationWindowSeconds: 120
+      policies:
+        - {type: Pods, value: 1, periodSeconds: 60}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: helpdesk
+  namespace: helpdesk
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: helpdesk}

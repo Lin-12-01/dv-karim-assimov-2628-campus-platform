@@ -7,7 +7,7 @@ set -euo pipefail
 
 usage() {
   echo "usage: $0 [project-id]          (default: dv-karim-assimov-2628)" >&2
-  echo "       sets k3s-token, mysql-{root,admin,app-rw,app-ro}, app-secret-key, grafana-admin" >&2
+  echo "       sets k3s-token, mysql-{root,admin,app-rw,app-ro,backup}, app-secret-key, grafana-admin" >&2
   exit 2
 }
 [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]] && usage
@@ -48,6 +48,7 @@ set_secret mysql-root gen_password
 set_secret mysql-admin gen_password
 set_secret mysql-app-rw gen_password
 set_secret mysql-app-ro gen_password
+set_secret mysql-backup gen_password
 set_secret app-secret-key gen_token
 set_secret grafana-admin gen_password
 echo "OK. kubeconfig is published by the k3s server itself on first boot."
